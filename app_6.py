@@ -13,6 +13,7 @@ import time
 import tempfile
 import threading
 import importlib
+import inspect
 from datetime import datetime
 
 import numpy as np
@@ -399,6 +400,13 @@ header[data-testid="stHeader"]{ background: transparent; }
   box-shadow: 0 12px 26px -8px rgba(10,132,255,.65); }
 [data-testid="stCameraInputButton"]::after{ content:"📸  Ambil Foto"; font-size:1.15rem; font-weight:700; color:#fff; }
 [data-testid="stCameraInput"]:has(img) [data-testid="stCameraInputButton"]::after{ content:"🔄  Foto Ulang"; }
+[data-testid="stCameraInputWebcamStyledBox"]{ position:relative; }
+[data-testid="stCameraInputWebcamStyledBox"]::after{
+  content:""; position:absolute; top:50%; left:50%; height:90%; aspect-ratio:1/1; transform:translate(-50%,-50%);
+  border:3px dashed rgba(255,255,255,.9); border-radius:18px; box-shadow:0 0 0 9999px rgba(0,0,0,.35); pointer-events:none; }
+[data-testid="stCameraInputWebcamStyledBox"]::before{
+  content:"Posisikan foto rontgen di dalam kotak"; position:absolute; top:4%; left:50%; transform:translateX(-50%); z-index:2;
+  color:#fff; font-weight:700; font-size:.95rem; text-shadow:0 1px 3px rgba(0,0,0,.6); white-space:nowrap; pointer-events:none; }
 [data-testid="stCameraInputSwitchButton"] button{ width:48px; height:48px; border-radius:50% !important;
   background: rgba(0,0,0,.45) !important; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 [data-testid="stCameraInputSwitchButton"] svg{ width:26px; height:26px; }
@@ -731,6 +739,8 @@ def muat_ood(path, _model):
 
 
 BATAS_WARNA = 12.0      # indeks warna (Hasler & Süsstrunk); foto rontgen hitam-putih ~0
+FAKTOR_KAMERA = 1.6     # foto kamera: batas jarak pola dilonggarkan, tetapi hasil diberi peringatan
+BATAS_WARNA_KAMERA = 40.0   # foto kamera: hanya foto yang sangat berwarna (orang, benda) yang ditolak
 
 
 def cek_warna(img: Image.Image):
@@ -754,8 +764,26 @@ def cek_warna(img: Image.Image):
     return True, "", info
 
 
-def cek_rontgen(img: Image.Image):
-    ok, alasan, info = cek_warna(img)
+def siapkan_foto_kamera(img: Image.Image) -> Image.Image:
+    """Foto kamera: ambil area di dalam kotak panduan (persegi di tengah) dan buang warna bawaan layar/lampu."""
+    w, h = img.size
+    sisi = int(min(w, h) * 0.9)
+    kiri, atas = (w - sisi) // 2, (h - sisi) // 2
+    potong = img.crop((kiri, atas, kiri + sisi, atas + sisi))
+    return potong.convert("L").convert("RGB")       # tanpa autocontrast: model dilatih tanpa peregangan kontras
+
+
+def cek_rontgen(img, kamera=False, img_asli=None):
+    ok, alasan, info = cek_warna(img_asli if (kamera and img_asli is not None) else img)
+    if kamera:
+        # Warna bawaan kamera wajar; tolak hanya bila foto benar-benar berwarna (orang, benda).
+        nilai = float(info["Indeks warna"].split()[0])
+        info["Indeks warna"] = f"{nilai:.1f} (batas kamera {BATAS_WARNA_KAMERA:.0f})"
+        if nilai > BATAS_WARNA_KAMERA:
+            return False, "Foto berwarna. Arahkan kamera hanya ke foto rontgen.", info
+        ok, alasan, info2 = cek_warna(img)          # periksa kontras dan rasio pada versi hitam-putih
+        info.update({k: v for k, v in info2.items() if k != "Indeks warna"})
+        info["Sumber"] = "kamera (area kotak panduan, dikonversi ke hitam-putih)"
     ood = muat_ood(OOD_PATH, model)
     info["Penyaring pola (lapis 2)"] = "aktif" if ood is not None else "tidak aktif (ood_stats.npz tidak ditemukan)"
     if not ok:
@@ -765,9 +793,14 @@ def cek_rontgen(img: Image.Image):
             f = ood["feat"].predict(preprocess(img, model), verbose=0).reshape(1, -1)[0]
         selisih = f - ood["mean"]
         jarak = float(np.sqrt(max(selisih @ ood["inv_cov"] @ selisih, 0.0)))
-        info["Jarak pola"] = f"{jarak:.2f} (batas {ood['ambang']:.2f})"
-        if jarak > ood["ambang"]:
-            return False, "Pola foto berbeda jauh dari foto rontgen dada yang dipelajari model.", info
+        batas = ood["ambang"] * (FAKTOR_KAMERA if kamera else 1.0)
+        info["Jarak pola"] = f"{jarak:.2f} (batas {batas:.2f})"
+        if jarak > batas:
+            pesan = ("Pola foto berbeda jauh dari foto rontgen dada yang dipelajari model. "
+                     + ("Pastikan foto rontgen memenuhi kotak panduan, lurus, dan tidak silau." if kamera else ""))
+            return False, pesan.strip(), info
+        if kamera and jarak > ood["ambang"]:
+            info["Catatan"] = "foto kamera sedikit berbeda dari rontgen asli; hasil kurang andal"
     return True, "", info
 
 
@@ -814,7 +847,7 @@ def baris_hasil(nama, prob, latensi):
     }
 
 
-def tampil_hasil(prob, latensi):
+def tampil_hasil(prob, latensi, info=None):
     prob = np.asarray(prob)
     idx = int(np.argmax(prob))
     kelas = CLASS_NAMES[idx]
@@ -848,6 +881,9 @@ def tampil_hasil(prob, latensi):
     detik = "kurang dari 1 detik" if latensi < 1000 else f"{latensi/1000:.1f} detik".replace(".", ",")
     html(f'<div class="glass"><div class="section-title">Tingkat Kemungkinan per Kategori</div>{bars}'
          f'<p class="muted" style="margin:.3rem 0 0 0">⏱️ Waktu pemeriksaan: {detik}</p></div>')
+    if info and info.get("Catatan"):
+        note("<b>Foto dari kamera.</b> Pola foto sedikit berbeda dari foto rontgen asli, sehingga hasil ini "
+             "<b>kurang andal</b>. Untuk hasil terbaik, gunakan file rontgen asli.")
     if kelas == "Pneumonia Virus" or prob[idx] < 0.6:
         note("<b>Hasil kurang meyakinkan.</b> Model paling sering keliru pada kategori pneumonia virus. "
              "Disarankan untuk mengonfirmasi hasil kepada dokter.")
@@ -870,8 +906,8 @@ def tampil_tolak(alasan):
     note("Silakan unggah foto rontgen dada tampak depan (hitam-putih) yang memperlihatkan seluruh area paru.", "info")
 
 
-def jalankan_periksa(kunci, nama, img):
-    ok, alasan, info = cek_rontgen(img)
+def jalankan_periksa(kunci, nama, img, kamera=False, img_asli=None):
+    ok, alasan, info = cek_rontgen(img, kamera, img_asli)
     if not ok:
         st.session_state.hasil[kunci] = {"tolak": alasan, "info": info}
         st.session_state.riwayat.append({"Tanggal & jam": datetime.now().strftime("%d-%m-%Y %H:%M:%S"),
@@ -885,7 +921,7 @@ def jalankan_periksa(kunci, nama, img):
 
 
 @st.dialog("🩺 Pemeriksaan Foto Rontgen", width="medium", on_dismiss="rerun")
-def jendela_periksa(kunci, nama, ukuran, img, pratinjau):
+def jendela_periksa(kunci, nama, ukuran, img, pratinjau, kamera=False, img_asli=None):
     hasil = st.session_state.hasil.get(kunci)
     if hasil is None:
         kiri, kanan = st.columns([1, 1.2], gap="medium")
@@ -900,7 +936,7 @@ def jendela_periksa(kunci, nama, ukuran, img, pratinjau):
             </div>
             """)
             if st.button("🩺  Periksa Sekarang", type="primary", use_container_width=True, key="dlg_periksa"):
-                jalankan_periksa(kunci, nama, img)
+                jalankan_periksa(kunci, nama, img, kamera, img_asli)
                 st.rerun(scope="fragment")
             if st.button("Batal", use_container_width=True, key="dlg_batal"):
                 st.rerun()
@@ -908,7 +944,7 @@ def jendela_periksa(kunci, nama, ukuran, img, pratinjau):
         if "tolak" in hasil:
             tampil_tolak(hasil["tolak"])
         else:
-            tampil_hasil(hasil["prob"], hasil["latensi"])
+            tampil_hasil(hasil["prob"], hasil["latensi"], hasil.get("info"))
         tampil_detail(hasil.get("info"))
         if st.button("✓  Selesai", type="primary", use_container_width=True, key="dlg_selesai"):
             st.rerun()
@@ -1000,9 +1036,11 @@ with tab1:
     sumber = st.segmented_control("Sumber foto", ["📁  Galeri", "📷  Kamera"], default="📁  Galeri",
                                   key="sumber", label_visibility="collapsed")
     if sumber == "📷  Kamera":
-        note("Pastikan seluruh area dada terlihat, posisi lurus, cahaya cukup, dan tidak ada pantulan. "
-             "Hasil dari kamera dapat kurang akurat dibandingkan file rontgen asli.", "info")
-        berkas = st.camera_input("Ambil foto rontgen", key=f"kamera_{ver}", label_visibility="collapsed")
+        note("<b>Tips:</b> posisikan foto rontgen <b>memenuhi kotak panduan</b>, lurus, cahaya cukup, dan tanpa pantulan. "
+             "Foto dari kamera otomatis diubah ke hitam-putih. Hasilnya dapat kurang akurat dibandingkan file rontgen asli.",
+             "info")
+        _kw = {"resolution": "1080p"} if "resolution" in inspect.signature(st.camera_input).parameters else {}
+        berkas = st.camera_input("Ambil foto rontgen", key=f"kamera_{ver}", label_visibility="collapsed", **_kw)
         nama_foto = f"Foto kamera {datetime.now().strftime('%H.%M')}" if berkas is not None else ""
     else:
         berkas = st.file_uploader("Pilih foto rontgen dada", type=["jpg", "jpeg", "png"], key=f"single_{ver}",
@@ -1024,6 +1062,10 @@ with tab1:
     else:
         kunci = f"{sumber}-{berkas.name}-{berkas.size}"
         img = ImageOps.exif_transpose(Image.open(berkas))
+        kamera = sumber == "📷  Kamera"
+        img_asli = img
+        if kamera:
+            img = siapkan_foto_kamera(img)
         pratinjau = img.copy()
         pratinjau.thumbnail((720, 720))
         ukuran = f"{berkas.size/1024/1024:.1f} MB".replace(".", ",") if berkas.size > 1024 * 1024 \
@@ -1036,7 +1078,7 @@ with tab1:
             else:
                 if st.session_state.dialog_untuk != kunci:
                     st.session_state.dialog_untuk = kunci
-                    jendela_periksa(kunci, nama_foto, ukuran, img, pratinjau)
+                    jendela_periksa(kunci, nama_foto, ukuran, img, pratinjau, kamera, img_asli)
                 html(f"""
                 <div class="glass mini">
                   <div class="th" style="background-image:url(data:image/jpeg;base64,{thumb_b64(img)})"></div>
@@ -1045,7 +1087,7 @@ with tab1:
                 """)
                 c1, c2 = st.columns([2, 1])
                 if c1.button("🩺  Periksa Sekarang", type="primary", use_container_width=True, key="pg_periksa"):
-                    jendela_periksa(kunci, nama_foto, ukuran, img, pratinjau)
+                    jendela_periksa(kunci, nama_foto, ukuran, img, pratinjau, kamera, img_asli)
                 c2.button("🗑️  Hapus Foto", use_container_width=True, key="hapus1a", on_click=hapus_semua_foto)
         else:
             step_head(2, "Hasil Pemeriksaan")
@@ -1056,7 +1098,7 @@ with tab1:
                 if "tolak" in hasil:
                     tampil_tolak(hasil["tolak"])
                 else:
-                    tampil_hasil(hasil["prob"], hasil["latensi"])
+                    tampil_hasil(hasil["prob"], hasil["latensi"], hasil.get("info"))
                 tampil_detail(hasil.get("info"))
             st.button("🗑️  Hapus Foto dan Periksa Foto Lain", use_container_width=True, key="hapus1b",
                       on_click=hapus_semua_foto)
