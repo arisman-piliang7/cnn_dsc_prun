@@ -403,6 +403,20 @@ header[data-testid="stHeader"]{ background: transparent; }
   background: rgba(0,0,0,.45) !important; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 [data-testid="stCameraInputSwitchButton"] svg{ width:26px; height:26px; }
 
+/* ---------- Ketentuan penggunaan ---------- */
+.terms{ display:flex; flex-direction:column; gap:10px; }
+.term{ display:flex; gap:14px; align-items:flex-start; padding:1rem 1.1rem; border-radius:20px;
+  background: rgba(255,255,255,.72); box-shadow: inset 0 1px 0 #fff; }
+.term .ti{ flex:0 0 44px; height:44px; border-radius:14px; display:flex; align-items:center; justify-content:center;
+  font-size:1.3rem; background: linear-gradient(150deg, rgba(106,209,255,.35), rgba(94,92,230,.25)); }
+.term .tt{ font-weight:700; font-size:1.08rem; margin-bottom:.15rem; }
+.term .td{ font-size:1rem; color:var(--sub); line-height:1.5; }
+[data-testid="stCheckbox"]{ background: var(--glass); border-radius:20px; padding:.9rem 1rem; margin:.2rem 0 .6rem 0;
+  box-shadow: var(--shadow), inset 0 1px 0 #fff; }
+[data-testid="stCheckbox"] label p{ font-size:1.05rem !important; font-weight:600; }
+[data-testid="stCheckbox"] label > span:first-child, [data-testid="stCheckbox"] [data-baseweb="checkbox"] > span{ transform: scale(1.25); }
+.stButton>button:disabled{ opacity:.45; }
+
 /* ---------- Jendela pop-up (dialog) ---------- */
 [role="dialog"]{
   border-radius: 30px !important; border:none !important;
@@ -534,6 +548,59 @@ def note(teks, jenis="warn"):
 
 def step_head(no, judul):
     html(f'<div class="step-head"><div class="num">{no}</div><div class="t">{judul}</div></div>')
+
+
+# =========================================================
+# KETENTUAN PENGGUNAAN — wajib disetujui sebelum mengakses aplikasi
+# =========================================================
+KETENTUAN = [
+    ("🔬", "Prototipe penelitian",
+     "PneumoLite adalah luaran Penelitian Dosen Pemula (PDP) BIMA 2026. Aplikasi ini <b>bukan alat kesehatan "
+     "dan bukan alat diagnosis</b>. Hasilnya tidak boleh dijadikan dasar keputusan medis."),
+    ("📊", "Keterbatasan akurasi",
+     "Akurasi model pada data uji sekitar 73–76%, dan pneumonia virus merupakan kategori yang paling sering keliru. "
+     "Model dilatih dengan foto rontgen anak usia 1–5 tahun dari satu rumah sakit dan belum divalidasi pada data "
+     "lain, termasuk pasien dewasa."),
+    ("🔒", "Privasi data",
+     "Foto diproses sementara di memori server dan <b>tidak disimpan</b>. Riwayat pemeriksaan hanya tersedia selama "
+     "sesi browser. <b>Jangan mengunggah foto yang memuat identitas pasien</b> (nama, nomor rekam medis, atau tanggal lahir)."),
+    ("⚖️", "Tanggung jawab",
+     "Pengguna bertanggung jawab atas penggunaan hasil aplikasi. Tim peneliti tidak bertanggung jawab atas keputusan "
+     "yang diambil berdasarkan hasil pemeriksaan. Untuk kepastian, konsultasikan kepada dokter."),
+    ("©️", "Hak cipta",
+     "Aplikasi dan model merupakan karya tim peneliti Universitas Mikroskil. Cantumkan sumber apabila aplikasi atau "
+     "hasilnya digunakan dalam publikasi."),
+]
+
+
+def html_ketentuan():
+    item = "".join(
+        f'<div class="term"><div class="ti">{ikon}</div><div><div class="tt">{judul}</div><div class="td">{isi}</div></div></div>'
+        for ikon, judul, isi in KETENTUAN)
+    return f'<div class="terms">{item}</div>'
+
+
+if not st.session_state.get("setuju", False):
+    html("""
+    <div class="hero">
+      <div class="app-icon">🫁</div>
+      <h1>PneumoLite</h1>
+      <div class="sub">Klasifikasi pneumonia dari foto rontgen dada secara cepat dan mudah.</div>
+    </div>
+    """)
+    html(f"""
+    <div class="glass">
+      <div class="section-title">Ketentuan Penggunaan</div>
+      <p class="muted" style="margin:0 0 1rem 0">Mohon baca ketentuan berikut sebelum menggunakan aplikasi.</p>
+      {html_ketentuan()}
+    </div>
+    """)
+    centang = st.checkbox("Saya telah membaca, memahami, dan menyetujui ketentuan penggunaan di atas.", key="centang_setuju")
+    if st.button("Setuju dan Masuk", type="primary", use_container_width=True, disabled=not centang):
+        st.session_state.setuju = True
+        st.rerun()
+    html('<div class="footer">PneumoLite · Universitas Mikroskil · 2026</div>')
+    st.stop()
 
 
 # =========================================================
@@ -1170,6 +1237,8 @@ with tab4:
       <p class="muted" style="margin:.9rem 0 0 0">Penelitian Dosen Pemula (PDP) — BIMA 2026</p>
     </div>
     """)
+    with st.expander("📜  Ketentuan Penggunaan"):
+        html(html_ketentuan())
     note("Aplikasi ini ditujukan untuk penelitian dan edukasi. Hasil pemeriksaan bukan diagnosis medis "
          "dan tidak menggantikan pemeriksaan dokter.")
 
