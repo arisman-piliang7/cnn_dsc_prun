@@ -52,22 +52,24 @@ PENCIPTA = [
     ("Arisman", "Universitas Mikroskil"),
     ("Nuraina", "Universitas Mikroskil"),
     ("Kelvin", "Universitas Mikroskil"),
+]
+PENDAMPING = [   # pendampingan akademik, di luar tim pelaksana BIMA
     ("Frans Mikael Sinaga", "Universitas Pelita Harapan"),
-    ("Nurhayati", ""),
+    ("Nurhayati", "Universitas Mikroskil"),
 ]
 
 KELAS_INFO = {
     "Normal": {
         "warna": "#30D158", "grad": "linear-gradient(135deg,#34C759 0%,#2FC6A8 55%,#30B0C7 100%)",
-        "ikon": "✓", "teks": "Tidak ditemukan tanda pneumonia pada foto rontgen.",
+        "ikon": "✓", "teks": "Model tidak mendeteksi pola pneumonia pada foto ini. Hasil ini bukan jaminan bahwa paru-paru sehat.",
     },
     "Pneumonia Bakteri": {
         "warna": "#FF9F0A", "grad": "linear-gradient(135deg,#FFB340 0%,#FF8A1F 50%,#FF5E3A 100%)",
-        "ikon": "!", "teks": "Ditemukan tanda pneumonia yang mengarah pada infeksi bakteri.",
+        "ikon": "!", "teks": "Model mengenali pola yang menyerupai pneumonia bakteri pada foto ini. Mohon konsultasikan dengan dokter.",
     },
     "Pneumonia Virus": {
         "warna": "#FF375F", "grad": "linear-gradient(135deg,#FF5E7E 0%,#FF375F 45%,#BF5AF2 100%)",
-        "ikon": "!", "teks": "Ditemukan tanda pneumonia yang mengarah pada infeksi virus.",
+        "ikon": "!", "teks": "Model mengenali pola yang menyerupai pneumonia virus pada foto ini. Mohon konsultasikan dengan dokter.",
     },
 }
 
@@ -563,7 +565,7 @@ def step_head(no, judul):
 # =========================================================
 KETENTUAN = [
     ("🔬", "Prototipe penelitian",
-     "PneumoLite adalah luaran Penelitian Dosen Pemula (PDP) BIMA 2026. Aplikasi ini <b>bukan alat kesehatan "
+     "PneumoLite adalah luaran Penelitian Dosen Pemula (PDP) BIMA 2026 pada tingkat kesiapterapan teknologi (TKT) 3 (pembuktian konsep). Aplikasi ini <b>bukan alat kesehatan "
      "dan bukan alat diagnosis</b>. Hasilnya tidak boleh dijadikan dasar keputusan medis."),
     ("📊", "Keterbatasan akurasi",
      "Akurasi model pada data uji sekitar 73–76%, dan pneumonia virus merupakan kategori yang paling sering keliru. "
@@ -858,10 +860,10 @@ def tampil_hasil(prob, latensi, info=None):
       <div class="wrap">
         <div class="ring-box">
           <div class="ring" style="--target:{p_ring}"></div>
-          <div class="val"><b>{pct(prob[idx], 0)}%</b><span>keyakinan</span></div>
+          <div class="val"><b>{pct(prob[idx], 0)}%</b><span>keyakinan model</span></div>
         </div>
         <div>
-          <div class="lbl">Hasil klasifikasi</div>
+          <div class="lbl">Perkiraan model</div>
           <div class="kelas">{kelas}</div>
           <div class="desc">{info['teks']}</div>
         </div>
@@ -887,7 +889,8 @@ def tampil_hasil(prob, latensi, info=None):
     if kelas == "Pneumonia Virus" or prob[idx] < 0.6:
         note("<b>Hasil kurang meyakinkan.</b> Model paling sering keliru pada kategori pneumonia virus. "
              "Disarankan untuk mengonfirmasi hasil kepada dokter.")
-    note("Hasil ini bukan diagnosis medis. Konfirmasikan kepada dokter.", "info")
+    note("Hasil ini bukan diagnosis medis. Angka keyakinan adalah perkiraan model dan dapat keliru, terutama pada foto di luar jenis data latih "
+         "(misalnya rontgen dewasa, foto layar, atau kualitas rendah). Konfirmasikan kepada dokter.", "info")
 
 
 def tampil_tolak(alasan):
@@ -1032,6 +1035,8 @@ tab1, tab2, tab3, tab4 = st.tabs(["Periksa", "Banyak Foto", "Penelitian", "Tenta
 # TAB 1 — PERIKSA SATU FOTO
 # =========================================================
 with tab1:
+    note("<b>Prototipe penelitian (TKT 3).</b> PneumoLite dilatih pada foto rontgen dada anak (usia 1–5 tahun) dan dibuat untuk "
+         "demonstrasi penelitian. Hasilnya bukan diagnosis medis dan tidak menggantikan pemeriksaan oleh dokter.", "info")
     step_head(1, "Pilih Foto Rontgen Dada")
     sumber = st.segmented_control("Sumber foto", ["📁  Galeri", "📷  Kamera"], default="📁  Galeri",
                                   key="sumber", label_visibility="collapsed")
@@ -1187,7 +1192,7 @@ with tab3:
           <div class="stats">
             <div class="stat"><div class="v">{fmt_angka(total_param)}</div><div class="k">Jumlah parameter</div></div>
             <div class="stat"><div class="v">{sp}</div><div class="k">Bobot dipangkas</div></div>
-            <div class="stat"><div class="v">{AKURASI_MODEL_DIPAKAI}</div><div class="k">Akurasi uji</div></div>
+            <div class="stat"><div class="v">{AKURASI_MODEL_DIPAKAI}</div><div class="k">Akurasi uji (seed 42)</div></div>
           </div>
           <p class="muted" style="margin:.9rem 0 0 0">Penyaring foto bukan rontgen: lapis 1 (warna) aktif ·
           lapis 2 (pola) {"aktif" if os.path.exists(OOD_PATH) else "tidak aktif — ood_stats.npz tidak ditemukan"}.</p>
@@ -1268,14 +1273,16 @@ with tab4:
       </div>
     </div>
     """)
-    tim = "".join(
-        f'<div class="item"><span style="display:flex;align-items:center"><span class="av">{n[0]}</span>{n}</span>'
-        f'<span class="r">{a}</span></div>' for n, a in PENCIPTA
-    )
+    def daftar_tim(orang):
+        return "".join(
+            f'<div class="item"><span style="display:flex;align-items:center"><span class="av">{n[0]}</span>{n}</span>'
+            f'<span class="r">{a}</span></div>' for n, a in orang)
     html(f"""
     <div class="glass">
-      <div class="section-title">Tim Peneliti</div>
-      <div class="list">{tim}</div>
+      <div class="section-title">Tim Pelaksana</div>
+      <div class="list">{daftar_tim(PENCIPTA)}</div>
+      <div class="section-title" style="margin-top:1.2rem">Pendampingan Akademik</div>
+      <div class="list">{daftar_tim(PENDAMPING)}</div>
       <p class="muted" style="margin:.9rem 0 0 0">Penelitian Dosen Pemula (PDP) — BIMA 2026</p>
     </div>
     """)
