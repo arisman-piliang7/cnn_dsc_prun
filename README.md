@@ -5,7 +5,7 @@
 
 PneumoLite mengklasifikasikan foto rontgen dada ke dalam tiga kategori: **normal**, **pneumonia bakteri**, dan **pneumonia virus**. Aplikasi menggunakan model CNN yang telah dikompresi sehingga ringan disimpan dan dapat diakses melalui ponsel maupun komputer.
 
-> ⚠️ **Prototipe penelitian.** Hasil aplikasi bukan diagnosis medis dan tidak menggantikan pemeriksaan dokter.
+> ⚠️ **Prototipe penelitian (TKT 3).** Model dilatih pada foto rontgen dada anak (usia 1–5 tahun). Hasil aplikasi bukan diagnosis medis dan tidak menggantikan pemeriksaan dokter.
 
 ---
 
@@ -16,7 +16,7 @@ PneumoLite mengklasifikasikan foto rontgen dada ke dalam tiga kategori: **normal
 - **Penolakan otomatis foto yang bukan rontgen dada** melalui dua lapis pemeriksaan:
   1. pemeriksaan warna, kontras, dan proporsi foto;
   2. pemeriksaan pola menggunakan jarak Mahalanobis pada fitur lapisan tersembunyi model terhadap data latih (ambang: persentil ke-99 data validasi).
-- **Tingkat kemungkinan per kategori** beserta peringatan bila hasil kurang meyakinkan.
+- **Tingkat kemungkinan per kategori** beserta peringatan bila hasil kurang meyakinkan; hasil ditampilkan sebagai perkiraan model, bukan diagnosis.
 - **Riwayat pemeriksaan** dan ekspor hasil ke CSV.
 - **Ringkasan hasil penelitian** di dalam aplikasi.
 - Tampilan responsif untuk ponsel dan komputer, dengan huruf besar dan bahasa yang mudah dipahami.
@@ -70,9 +70,14 @@ Saat pertama kali dijalankan, server memuat TensorFlow ke memori. Proses ini han
 
 ## Tim peneliti
 
+**Tim pelaksana**
+
 - Arisman — Universitas Mikroskil (ketua)
 - Nuraina — Universitas Mikroskil
 - Kelvin — Universitas Mikroskil
+
+**Pendampingan akademik**
+
 - Frans Mikael Sinaga — Universitas Pelita Harapan
 - Nurhayati — Universitas Mikroskil
 
